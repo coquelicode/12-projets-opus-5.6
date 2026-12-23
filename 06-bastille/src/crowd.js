@@ -1,0 +1,35 @@
+// CROWD module: thousands of skinned, clothed, armed people. See src/crowd/* (characters: SDF bodies, mesher: bake, anim: clips, render: GPU skinning, layouts: staging).
+import * as THREE from 'three'; import { CrowdRenderer, loadAssets, IW, MAXI } from './crowd/render.js'; import { CLIPS, rowOf, bonePoint, STR } from './crowd/anim.js'; import './crowd/moves.js'; import { mpt, worldOf } from './crowd/bearer.js'; import { makePalettes } from './crowd/palette.js'; import { LAYOUTS } from './crowd/layouts.js'; import { FILM } from './crowd/film.js'; import { TORCH_TIP, MUZZLE } from './crowd/weapons.js';
+export async function create(ctx) {
+  const pal = makePalettes(), R = new CrowdRenderer(await loadAssets(), pal), group = R.group; let lay = null, people = [], cast = null; const cache = new Map();
+  Object.assign(LAYOUTS, FILM);
+  const O = { x: 0, y: 0, z: 0, h: 0, a: 'idle_free', pa: 0, b: null, pb: 0, k: 0, hy: 0, hp: 0, am: .15, lean: 0, fl: 1, gp: 0, warm: 0, live: null }, planes = new THREE.Frustum(), pm = new THREE.Matrix4(), sph = new THREE.Sphere();
+  const evalP = (p, time) => { O.y = p.y || 0; O.b = null; O.k = 0; O.hide = false; O.hy = O.hp = O.gp = O.warm = 0; O.am = .15; O.lean = 0; O.fl = 1; O.live = null; lay.state(p, time, O); return O; };
+  const world = (p, time, bone, q) => { evalP(p, time); if (O.live) return worldOf(O.live, mpt(O.live.m, bone, q)); let v = bonePoint(O.a, O.pa, bone, q); if (O.b && O.k > 0) { const w = bonePoint(O.b, O.pb, bone, q); v = v.map((c, i) => c + (w[i] - c) * O.k); } const x = v[0] * p.sc * p.wd, z = v[2] * p.sc * (1 + (p.wd - 1) * .8), y = v[1] * p.sc, c = Math.cos(O.h), s = Math.sin(O.h); return [O.x + x * c + z * s, O.y + y, O.z - x * s + z * c]; };
+  const api = {
+    group, renderer: R,
+    enter(shot) { const key = shot.crowd?.layout || 'none', def = typeof key === 'function' ? key : LAYOUTS[key]; group.visible = !!def; if (!def) { lay = null; return; } // (T5/T6 overlaps alternate layouts inside one frame: enter() only swaps references and rebuilds the batches once per cast)
+      lay = cache.get(def) || def(shot, ctx); cache.set(def, lay); people = lay.people; if (cast !== people) { R.setCast(people); cast = people; people.forEach((p, i) => { p._i = i; }); } if (api._x !== lay.extra) { if (api._x) group.remove(api._x); if (lay.extra) group.add(lay.extra); api._x = lay.extra; } R.uni.uWind.value = lay.wind ?? .8; R.uni.uWarm.value = lay.warm ?? 0; R.uni.uNeg.value = lay.neg ?? 0; R.uni.uLift.value = lay.lift ?? .012; },
+    update(time, c) {
+      if (!lay || !group.visible) return; const { camera, light } = c, I = R.inst; R.uni.uTime.value = time.st; R.uni.uCamP.value.copy(camera.position); lay.begin?.(time, c); let slot = 0;
+      const sd = new THREE.Vector3(...light.sunDir).normalize(); R.uni.uSunV.value.copy(sd).transformDirection(camera.matrixWorldInverse.copy(camera.matrixWorld).invert()); R.uni.uSunC.value.set(...light.sunColor).multiplyScalar(light.sunIntensity);
+      pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); planes.setFromProjectionMatrix(pm); const f = 804 / (2 * Math.tan(camera.fov * Math.PI / 360)), e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14], sc = light.shadow.center, sr = light.shadow.size * .5 + 3, lo = lay.lod || {}; const T0 = performance.now(), t0 = lo.t0 || 420, t1 = lo.t1 || 120, t2 = lo.t2 || 58, s0 = lo.s0 || 520, s1 = lo.s1 || 130, cap0 = lo.max0 || 26, near = [];
+      const ux = sd.x, uy = sd.y, uz = sd.z; R.begin();
+      for (let i = 0; i < people.length; i++) { const p = people[i], o = evalP(p, time); if (o.hide) continue; const s = o.live ? o.live.sc : p.sc, q = i * 16; if (o.live) { const v = o.live; o.x = v.x; o.y = v.y; o.z = v.z; o.h = v.h; R.live.set(v.m, slot * STR); }
+        I[q] = o.x; I[q + 1] = o.live ? o.y : o.y - .016; I[q + 2] = o.z; I[q + 3] = o.h; I[q + 4] = o.live ? -1 - slot++ : rowOf(CLIPS[o.a], o.pa); I[q + 5] = o.b ? rowOf(CLIPS[o.b], o.pb) : 0; I[q + 6] = o.b ? o.k : 0; I[q + 7] = s; I[q + 8] = o.live ? 1 : p.wd; I[q + 9] = p.pal + Math.min(.98, o.warm); I[q + 10] = p.seed; I[q + 11] = p.hs; I[q + 12] = o.hy; I[q + 13] = o.hp; I[q + 14] = Math.floor(Math.min(1, Math.max(0, o.am)) * 63) + Math.min(.99, o.lean); I[q + 15] = Math.floor(Math.min(o.fl, 3) * 64) + Math.min(.999, o.gp - Math.floor(o.gp));
+        sph.center.set(o.x, o.y + 1.1, o.z); sph.radius = 1.6; const vis = planes.intersectsSphere(sph); const d = Math.hypot(o.x - cx, o.y + 1.1 - cy, o.z - cz), px = 1.75 * f / Math.max(d, .3);
+        if (vis) { let l = px > (p.top ? 70 : t0) ? 0 : px > t1 ? 1 : px > t2 ? 2 : px > 13 ? 3 : 4; if (l === 0) near.push([d, i]); else R.push(i, 'main', l); }
+        if (Math.abs(o.x - sc[0]) < sr + 4 && Math.abs(o.z - sc[2]) < sr + 40) { let sv = vis; if (!sv) { sph.center.set(o.x - ux * 3, o.y + 1 - uy * 3, o.z - uz * 3); sph.radius = 4.5; sv = planes.intersectsSphere(sph); } if (sv || o.live) R.push(i, 'shadow', px > s0 ? 1 : px > s1 ? 2 : px > 45 ? 3 : 4); } }
+      near.sort((a, b) => a[0] - b[0]).forEach(([, i], k) => R.push(i, 'main', k < cap0 ? 0 : 1)); /* the fine meshes go to the nearest people */
+      R.end(); if (globalThis.__crowdLog && time.sub === 0) console.log(time.shot.id, 'n', people.length, 'cpu', (performance.now() - T0).toFixed(1), 'ktris', Math.round(R.tris / 1000), R.counts()); },
+    // ---- cues for other modules: world positions, pure functions of `time`
+    // the torch of the film: exact position and tilt of the base of the flame
+    heroTorch(time) { return lay?.heroTorch ? lay.heroTorch(time) : null; },
+    // the other torches: [{pos, scale (0 = not lit yet, flare > 1, then 1), seed}], nearest first. The caller draws these flames: our own cheap mesh flame is hidden for them this sub-frame, all the others (far) keep it.
+    torches(time, max = 60) { if (!lay) return []; const cam = ctx.camera, c = cam.position, e = cam.matrixWorld.elements, kx = Math.tan(cam.fov * Math.PI / 360) * cam.aspect * 1.12, L = []; for (const p of people) if (p.w === 'torch') { evalP(p, time); if (O.hide || O.fl <= 0) continue; const dx = O.x - c.x, dy = O.y + 1.8 - c.y, dz = O.z - c.z, d = Math.hypot(dx, dy, dz), w = -(dx * e[8] + dy * e[9] + dz * e[10]), u = dx * e[0] + dy * e[1] + dz * e[2]; if (w < -1.5 || Math.abs(u) > Math.max(w, 0) * kx + 2.5) continue; /* out of the picture: its place goes to one that is seen */ L.push([d, p, O.fl]); } return L.sort((a, b) => a[0] - b[0]).slice(0, max).map(([, p, k]) => { R.inst[p._i * 16 + 10] = -p.seed; const q = world(p, time, 'weapon', TORCH_TIP); return { pos: q, scale: k, seed: p._i, 0: q[0], 1: q[1], 2: q[2], length: 3 }; }); },
+    shots(time) { return lay?.shots ? lay.shots(time, world, MUZZLE) : []; },   // musket discharges: [{pos, dir, age, near}]
+    pointOf(i, time, bone, q) { return world(people[i], time, bone, q); }, get people() { return people; }, stats: () => ({ tris: R.tris, batches: R.all.length }),
+  };
+  ctx.crowd = api; // read by the atmosphere module (torches, shots, linstock)
+  return api;
+}

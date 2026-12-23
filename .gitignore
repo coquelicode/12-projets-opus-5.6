@@ -1,0 +1,8 @@
+node_modules/
+out/
+frames/
+__pycache__/
+*.mp4
+*.wav
+vendor_mutracer/
+05-sainte-chapelle/assets/

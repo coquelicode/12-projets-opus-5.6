@@ -1,0 +1,1 @@
+{"name":"leviathan","private":true,"type":"module","scripts":{"render":"node render.mjs"},"dependencies":{"puppeteer-core":"^26.3.0","three":"^0.172.0"}}

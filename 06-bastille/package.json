@@ -1,0 +1,1 @@
+{"name":"bastille-film","private":true,"type":"module","version":"1.0.0","dependencies":{"puppeteer-core":"^26.3.0","three":"^0.188.0"}}

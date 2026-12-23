@@ -1,0 +1,7 @@
+import puppeteer from 'puppeteer-core';import fs from 'fs';import path from 'path';import {pathToFileURL} from 'url';
+const LOCK=path.resolve('tmp/.gpu');const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// un seul navigateur à la fois sur la carte graphique
+export async function gpuLock(){for(;;){try{fs.mkdirSync(LOCK);break}catch{try{if(Date.now()-fs.statSync(LOCK).mtimeMs>90000)fs.rmdirSync(LOCK)}catch{}await wait(150+Math.random()*100)}}const k=setInterval(()=>{try{fs.utimesSync(LOCK,new Date(),new Date())}catch{}},5000);const free=()=>{clearInterval(k);try{fs.rmdirSync(LOCK)}catch{}};process.on('exit',free);return free}
+export async function open(file,{w=1280,h=720,q='test=1',log=true,args=[]}={}){const b=await puppeteer.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,protocolTimeout:600000,args:['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist','--hide-scrollbars','--mute-audio','--force-device-scale-factor=1','--disable-background-timer-throttling','--disable-renderer-backgrounding',...args]});
+ const p=await b.newPage();await p.setViewport({width:w,height:h});const errs=[];p.on('console',m=>{const t=m.text();if(m.type()==='error'||m.type()==='warn'){errs.push(t);console.log('['+m.type()+']',t.slice(0,600))}else if(log)console.log(' ·',t)});p.on('pageerror',e=>{errs.push(String(e));console.log('[ERREUR]',String(e.stack||e).slice(0,600))});
+ await p.goto(pathToFileURL(path.resolve(file)).href+'?'+q);await p.waitForFunction('window.__ready===true',{timeout:60000});return{b,p,errs}}

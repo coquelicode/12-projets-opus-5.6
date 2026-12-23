@@ -1,0 +1,15 @@
+{
+  "name": "altitude",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "ALTITUDE - a procedural wingsuit flight. Source for the single-file index.html.",
+  "scripts": {
+    "build": "node tools/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.3.0",
+    "three": "^0.188.0"
+  }
+}

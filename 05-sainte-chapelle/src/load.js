@@ -1,0 +1,3 @@
+export async function loadMesh() { const [j, b] = await Promise.all([fetch('/assets/mesh.json').then(r => r.json()), fetch('/assets/mesh.bin').then(r => r.arrayBuffer())]); const T = { Float32Array, Uint32Array }; for (const [k, [t, o, n]] of Object.entries(j.dir)) j[k] = new T[t](b, o, n); return j; }
+export const SUN = (() => { const el = 41 * Math.PI / 180, az = 27 * Math.PI / 180; return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)]; })();
+export async function bitmap(u, w, h) { const b = await (await fetch(u)).blob(); return createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(w ? { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' } : {}) }); }

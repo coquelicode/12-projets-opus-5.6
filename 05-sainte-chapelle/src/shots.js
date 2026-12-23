@@ -1,0 +1,10 @@
+// Decoupage : 20 s, 600 images. Lumiere : un nuage s'ecarte au plan 1, puis plein soleil.
+export const FPS = 30, N = 600;
+const ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); }, mx = (a, b, t) => a + (b - a) * t, m3 = (a, b, t) => a.map((v, i) => mx(v, b[i], t));
+const soft = u => { const k = .16; u = Math.min(1.02, Math.max(-.02, u)); const g = x => x < k ? x * x / (2 * k) : x > 1 - k ? 1 - k - (1 - x) * (1 - x) / (2 * k) + k / 2 - k / 2 : x - k / 2; return g(u) / (1 - k); };
+export const CUTS = [
+  { id: 'A', f: [0, 150], pos: [[7.55, 1.46, -3.25], [8.42, 1.62, -3.42]], at: [[8.72, 1.52, -5.2], [9.22, 1.68, -5.2]], fov: [38, 36], focus: [2.32, 1.72], ap: .009, sun: f => .05 + .95 * ss(18, 108, f), exp: f => mx(3.9, 1.95, ss(18, 112, f)), shift: [.05, .10], floor: false, env: [9, 2, -2], dust: [[8.7, 1.8, -4.1], [3, 2.4, 2]], fog: [.005, .5, .1] },
+  { id: 'B', f: [150, 285], pos: [[5.6, .42, 2.2], [7.5, .56, 1.9]], at: [[11.6, .50, -2.4], [13.3, .66, -2.6]], fov: [44, 43], focus: [5.0, 5.4], ap: .011, shift: [.30, .30], exp: 2.4, floor: true, env: [10, 3, 0], dust: [[8.5, 1.6, .3], [6, 3, 5]], fog: [.0050, .6, .1] },
+  { id: 'C', f: [285, 425], pos: [[12.9, 8.3, 2.7], [13.75, 9.75, 2.45]], at: [[15.0, 8.42, 5.85], [15.05, 9.92, 5.85]], fov: [36, 35], focus: [3.8, 3.6], ap: .005, exp: 2.0, floor: false, env: [15, 9, 0], dust: [[14.5, 9, 4.0], [5, 6, 2.2]], fog: [.0045, .5, .1] },
+  { id: 'D', f: [425, 600], pos: [[2.4, 1.25, 1.0], [7.2, 2.35, .15]], at: [[22, 1.7, -.3], [25, 3.1, 0]], fov: [58, 60], focus: [14, 14], ap: .003, shift: [.44, .54], exp: 2.7, floor: true, env: [14, 7, 0], dust: [[9, 4, 0], [11, 7, 8]], fog: [.0036, .55, .10] }];
+export function shot(f) { const c = CUTS.find(c => f < c.f[1] - .5) || CUTS[3], u = soft((f - c.f[0]) / (c.f[1] - 1 - c.f[0])), e = typeof c.exp === 'function' ? c.exp(f) : c.exp; return { ...c, exp: e, shift: c.shift ? mx(...c.shift, u) : 0, pos: m3(...c.pos, u), at: m3(...c.at, u), fov: mx(...c.fov, u), focus: mx(...c.focus, u), sun: c.sun ? c.sun(f) : 1, sky: 1, t: f / FPS, roll: 0, fade: ss(-1, 14, f) * (1 - ss(582, 599, f)) }; }

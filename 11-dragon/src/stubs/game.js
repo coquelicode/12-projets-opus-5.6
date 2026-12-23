@@ -1,0 +1,4 @@
+import { THREE } from '../core.js';
+// vol tranquille sur un cercle pour tester les autres modules
+export function createGame(ctx) { const S = ctx.state, d = S.dragon; S.phase = 'play'; const e = new THREE.Euler(0, 0, 0, 'YXZ'), o = new THREE.Vector3(); let yaw = 0; d.pos.set(0, 330, 2300);
+  return { update(dt) { yaw = Math.sin(S.t * .2) * .5; d.bank = -Math.cos(S.t * .2) * .25; e.set(0, yaw, -d.bank); d.quat.setFromEuler(e); d.speed = 60; d.speedN = .5; d.thrust = .6; d.vel.set(0, 0, -60).applyQuaternion(d.quat); d.pos.addScaledVector(d.vel, dt); d.pos.y = Math.max(d.pos.y, ctx.world.heightAt(d.pos.x, d.pos.z) + 30); d.agl = d.pos.y - ctx.world.heightAt(d.pos.x, d.pos.z); d.look.copy(d.vel).multiplyScalar(5).add(d.pos); S.aim.point.copy(d.look); }, lateUpdate() { const c = ctx.camera; o.set(0, 9, 30).applyQuaternion(d.quat); c.position.copy(d.pos).add(o); c.lookAt(d.pos.x + d.vel.x * .3, d.pos.y + 2, d.pos.z + d.vel.z * .3); } }; }

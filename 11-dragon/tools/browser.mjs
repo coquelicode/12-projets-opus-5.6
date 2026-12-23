@@ -1,0 +1,12 @@
+import puppeteer from 'puppeteer-core'; import { openSync, closeSync, unlinkSync, statSync, readFileSync, writeSync, mkdirSync } from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
+export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SLOTS = 2; // 2 Chrome au plus en même temps sur cette carte graphique
+const alive = p => { try { process.kill(p, 0); return true; } catch { return false; } };
+export async function lock(n = SLOTS) { mkdirSync(path.join(root, 'tmp'), { recursive: true }); const held = []; const f = i => path.join(root, 'tmp', `gpu${i}.lock`); const drop = () => { for (const h of held.splice(0)) try { unlinkSync(h); } catch { } }; process.on('exit', drop); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1));
+  const want = n === 'all' ? [0, 1] : null; for (; ;) { for (const i of want || [0, 1]) { if (held.includes(f(i))) continue; try { const h = openSync(f(i), 'wx'); writeSync(h, String(process.pid)); closeSync(h); held.push(f(i)); if (!want) return drop; } catch { try { const pid = +readFileSync(f(i), 'utf8'); if ((pid && !alive(pid)) || (!pid && Date.now() - statSync(f(i)).mtimeMs > 5000)) unlinkSync(f(i)); } catch { } } } if (want && held.length === 2) return drop; await new Promise(r => setTimeout(r, 200)); } }
+export async function open({ html, w = 1280, h = 720, query = 'manual' }) {
+  const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars', `--window-size=${w},${h}`], defaultViewport: { width: w, height: h }, protocolTimeout: 600000 });
+  const p = await b.newPage(); const errors = []; p.on('pageerror', e => errors.push('PAGEERROR ' + e.message)); p.on('console', m => { if (['error', 'warn'].includes(m.type())) errors.push(m.type() + ' ' + m.text().slice(0, 1500)); });
+  await p.setRequestInterception(true); p.on('request', r => { if (r.url().startsWith('http://jeu.localhost/')) r.respond({ contentType: 'text/html; charset=utf-8', body: html }); else if (/^(data|blob):/.test(r.url())) r.continue(); else { errors.push('RESEAU ' + r.url()); r.abort(); } });
+  await p.goto('http://jeu.localhost/?' + query, { waitUntil: 'load', timeout: 120000 }); try { await p.waitForFunction('window.__g&&window.__g.ready', { timeout: 60000 }); } catch (e) { errors.push('PAS PRET : ' + e.message); } return { b, p, errors };
+}

@@ -1,0 +1,47 @@
+// RENDU (agent RENDU) : soleil, ombres, ciel, mer, post-traitement, particules, photo.
+import * as THREE from 'three';import {U,CAVE} from './chunks.js';import {M} from '../lib/mat.js';import {makeSky,JOUR,DORE,BASCULE} from './sky.js';import {makePost} from './post.js';import {makeSea} from './sea.js';import {makeFx} from './fx.js';
+import {main as route,zones} from '../core/track.js';import {clamp,damp,smooth} from '../core/math.js';
+// carte d'ombre légère : profondeur 16 bits, couleur réduite à un octet
+function carteOmbre(n){const t=new THREE.WebGLRenderTarget(n,n,{format:THREE.RedFormat,type:THREE.UnsignedByteType,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});const d=new THREE.DepthTexture(n,n,THREE.UnsignedShortType);d.format=THREE.DepthFormat;d.compareFunction=THREE.LessEqualCompare;d.minFilter=d.magFilter=THREE.LinearFilter;t.depthTexture=d;return t}
+// obscurité du tunnel et lampes, vues de dessus
+function cuireTunnel(){const n=256,D=new Uint8Array(n*n*4),z=zones.tunnel,sm=smooth,o={};for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=CAVE.x0+(i+.5)/n*CAVE.w,w=CAVE.z0+(j+.5)/n*CAVE.h;route.project(x,w,z.s0-20,z.s1+20,o);const hw=route.hw(o.s);if(o.dist>hw+7)continue;const lat=1-sm(hw+2.5,hw+7,o.dist);const cv=lat*sm(z.s0,z.s0+5,o.s)*(1-sm(z.s1-2.5,z.s1+1,o.s));const k=((o.s-z.s0)%14)/14-.5;D[(j*n+i)*4]=cv*255;D[(j*n+i)*4+1]=255*(.22+.78*Math.exp(-k*k*26));D[(j*n+i)*4+3]=255}
+ const t=new THREE.DataTexture(D,n,n,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.LinearFilter;t.needsUpdate=true;return t}
+export function createEnv(renderer,scene,G){
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.toneMapping=THREE.NoToneMapping;renderer.info.autoReset=false;
+ const sunDir=JOUR.dir.clone();
+ const ct=cuireTunnel(),cv=U.uCave.value;cv.image=ct.image;cv.minFilter=cv.magFilter=THREE.LinearFilter;cv.needsUpdate=true;
+ // --- soleil : lumière 0 = ombre proche (chaque image), lumière 1 = ombre du monde entier (figée)
+ const NEAR=2048,HALF=44,sun=new THREE.DirectionalLight(0xffffff,1);sun.castShadow=true;sun.shadow.mapSize.set(NEAR,NEAR);Object.assign(sun.shadow.camera,{left:-HALF,right:HALF,top:HALF,bottom:-HALF,near:1,far:420});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00022;sun.shadow.normalBias=.035;sun.shadow.map=carteOmbre(NEAR);
+ const loin=new THREE.DirectionalLight(0xffffff,1);loin.castShadow=true;scene.add(sun,sun.target,loin,loin.target);
+ const fig=(dir,b,n)=>{const l=new THREE.DirectionalLight(),s=l.shadow;s.autoUpdate=false;s.mapSize.set(n,n);s.map=carteOmbre(n);s.bias=-.0009;s.normalBias=.22;const z=dir,x=new THREE.Vector3(0,1,0).cross(z).normalize(),y=z.clone().cross(x),mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9],v=new THREE.Vector3();
+  for(let i=0;i<8;i++){v.set(i&1?b[1]:b[0],i&2?b[3]:b[2],i&4?b[5]:b[4]);[x,y,z].forEach((a,k)=>{const d=v.dot(a);mn[k]=Math.min(mn[k],d);mx[k]=Math.max(mx[k],d)})}
+  const cx=(mn[0]+mx[0])/2,cy=(mn[1]+mx[1])/2;const t=new THREE.Vector3().addScaledVector(x,cx).addScaledVector(y,cy).addScaledVector(z,(mn[2]+mx[2])/2);const D=(mx[2]-mn[2])/2+260;Object.assign(s.camera,{left:mn[0]-cx,right:mx[0]-cx,bottom:mn[1]-cy,top:mx[1]-cy,near:1,far:D+(mx[2]-mn[2])/2+40});s.camera.updateProjectionMatrix();return{s,t,p:t.clone().addScaledVector(z,D)}};
+ const figJour=fig(JOUR.dir,[-470,330,0,105,-600,400],4096),figSoir=fig(DORE.dir,[150,330,8,100,-300,215],2048);
+ let quelle=null;const choisir=f=>{if(quelle===f)return;quelle=f;loin.shadow=f.s;loin.target.position.copy(f.t);loin.position.copy(f.p);loin.updateMatrixWorld();loin.target.updateMatrixWorld()};choisir(figJour);
+ const hemi=new THREE.HemisphereLight(0xffffff,0xffffff,1);scene.add(hemi);scene.fog=new THREE.FogExp2(0xffffff,.0004);
+ const sky=makeSky(renderer,scene),post=makePost(renderer),S=sky.cur,sea=makeSea(renderer,scene,sky,U),fx=makeFx(scene,G);
+ let photoRT=null,pr=1,prog=0,expo=1,ebl=0,tunAv=0,pret=false,T=0,vit=0;const v=new THREE.Vector3(),w=new THREE.Vector3(),ax=new THREE.Vector3(),ay=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0);
+ function appliquer(p){prog=p;sky.set(p);sunDir.copy(S.dir);choisir(p<BASCULE?figJour:figSoir);sun.color.copy(S.sol);loin.color.copy(S.sol);hemi.color.copy(S.amb);hemi.groundColor.copy(S.ambS);scene.fog.color.copy(S.bru);U.uFogSun.value.set(S.bruS.r,S.bruS.g,S.bruS.b);U.uSunW.value.copy(S.dir);U.uEnv.value.y=p<BASCULE?.00042:.00058;U.uEnv.value.z=1;M('lumiere').color.setScalar(S.lum);post.fu.solC.value.copy(S.glow)}
+ // ombre proche : centrée devant la caméra, calée au texel
+ function ombre(cam){cam.getWorldDirection(v);v.y=0;v.normalize();const c=G.car,pres=Math.hypot(cam.position.x-c.x,cam.position.z-c.z)<30;w.copy(cam.position).addScaledVector(v,HALF*.72);w.y=pres?c.y:Math.min(cam.position.y,30);
+  ax.crossVectors(UP,sunDir).normalize();ay.crossVectors(sunDir,ax);const tx=2*HALF/NEAR,a=Math.round(w.dot(ax)/tx)*tx,b=Math.round(w.dot(ay)/tx)*tx,d=Math.round(w.dot(sunDir)/4)*4;sun.target.position.set(0,0,0).addScaledVector(ax,a).addScaledVector(ay,b).addScaledVector(sunDir,d);sun.position.copy(sun.target.position).addScaledVector(sunDir,260);sun.target.updateMatrixWorld();sun.updateMatrixWorld()}
+ // objets à ne pas figer dans les cartes cuites : ciel, taxi et circulation
+ const mobiles=()=>[sky.dome,...scene.children.filter(o=>o.userData.mobile||/taxi|trafic|circulation|acteur/i.test(o.name))];
+ // première image : cuissons et compilation complète, pour ne plus jamais hoqueter ensuite
+ function preparer(cam){pret=true;const t0=performance.now();const det=[],top=n=>det.push(n+' '+Math.round(performance.now()-t0));sky.bake();top('ciel');renderer.setRenderTarget(post.cible);renderer.compile(scene,cam);top('lancer');const fxo=scene.children.filter(o=>o.name.startsWith('fx:')),fxv=fxo.map(o=>o.visible);fxo.forEach(o=>o.visible=false);sea.mesh.visible=false;const p=prog,petit=post.hdr(8,8,0,true);renderer.setRenderTarget(petit);
+  for(const f of[figSoir,figJour]){choisir(f);f.s.needsUpdate=true;renderer.render(scene,cam)}top('ombres');appliquer(0);sea.cuire(mobiles());top('mer');sky.dome.visible=true;appliquer(p);sea.maj(cam,T,S,U.uEnv.value.y,quelle);
+  renderer.setRenderTarget(post.cible);renderer.compile(scene,cam);top('compile');scene.traverse(o=>{const m=o.material;if(m)for(const k of['map','normalMap','roughnessMap'])if(m[k])renderer.initTexture(m[k])});fxo.forEach((o,i)=>o.visible=fxv[i]);petit.dispose();env.tDet=det.join(' · ');env.tPrep=performance.now()-t0}
+ appliquer(0);
+ const env={sunDir,sun,post,sky,sea,U,fx:fx.api,
+  update(dt,G,camera){T+=dt;U.uEnv.value.x=T;sky.time(T);const tu=G.tunnel;expo=damp(expo,1+.55*tu,tu>.5?1.6:2.2,dt);if(tu<tunAv-1e-4&&G.progress>.86)ebl=Math.min(1,ebl+(tunAv-tu)*.8);ebl=damp(ebl,0,3.4,dt);tunAv=tu;const c=G.car;fx.lumiere(S,U.uEnv.value.y,tu,quelle);fx.update(dt);vit=damp(vit,G.phase==='drive'?clamp((c.speed-22)/25,0,1):0,3,dt)},
+  setProgress(p){if(Math.abs(p-prog)>.0015||(p<BASCULE)!==(prog<BASCULE))appliquer(p)},
+  resize(W,H,r){pr=r;renderer.setPixelRatio(r);renderer.setSize(W,H,false);post.taille(W*r,H*r,r<.68?2:4)},
+  render(camera){if(!pret)preparer(camera);renderer.info.reset();ombre(camera);sea.maj(camera,T,S,U.uEnv.value.y,quelle);const f=post.fu;f.ex.value=S.expo*expo;f.asp.value=camera.aspect;f.vit.value=.034*vit*vit;f.eblouit.value=ebl*.55;
+   const c=G.car;v.set(c.x,c.y+.75,c.z).project(camera);if(v.z<1&&v.z>-1){const h=1.15/(Math.tan(camera.fov*Math.PI/360)*Math.max(2,camera.position.distanceTo(w.set(c.x,c.y+.75,c.z))));f.auto_.value.set(v.x*.5+.5,v.y*.5+.5,h*1.5/camera.aspect,h)}else f.auto_.value.set(.5,-5,.1,.1);
+   v.copy(sunDir).transformDirection(camera.matrixWorldInverse);f.sol.value.z=0;if(v.z<0){w.copy(v).applyMatrix4(camera.projectionMatrix);const x=w.x*.5+.5,y=w.y*.5+.5;if(x>-.6&&x<1.6&&y>-.6&&y<1.8)f.sol.value.set(x,y,.10*S.gk*(1-G.tunnel),0)}
+   renderer.setRenderTarget(post.cible);renderer.render(scene,camera);const n={...renderer.info.render};post.halo();post.finir();renderer.info.render.calls=n.calls;renderer.info.render.triangles=n.triangles},
+  // photo souvenir : dessinée dans une cible réservée (rien n'est relu), développée seulement à l'écran de fin
+  photo(camera){if(!pret)return null;if(!photoRT)photoRT=post.hdr(960,540,4,true);const a=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;sea.maj(camera,T,S,U.uEnv.value.y,quelle);renderer.setRenderTarget(photoRT);renderer.render(scene,camera);renderer.shadowMap.autoUpdate=a;return{ex:S.expo*expo}},
+  photoCanvas(j){if(!j||!photoRT)return null;const w=960,h=540,rt=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false}),f=post.fu,sv=[f.ex.value,f.vit.value,f.eblouit.value,f.sol.value.z,f.asp.value];f.ex.value=j.ex;f.vit.value=0;f.eblouit.value=0;f.sol.value.z=0;f.asp.value=w/h;post.halo(photoRT);post.finir(photoRT,rt);const px=new Uint8Array(w*h*4);renderer.readRenderTargetPixels(rt,0,0,w,h,px);rt.dispose();renderer.setRenderTarget(null);[f.ex.value,f.vit.value,f.eblouit.value,f.sol.value.z,f.asp.value]=sv;
+   const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),im=x.createImageData(w,h);for(let y=0;y<h;y++)im.data.set(px.subarray((h-1-y)*w*4,(h-y)*w*4),y*w*4);for(let i=3;i<im.data.length;i+=4)im.data[i]=255;x.putImageData(im,0,0);return c}};
+ G.on('reset',()=>{ebl=0;expo=1;tunAv=0;vit=0});return env}

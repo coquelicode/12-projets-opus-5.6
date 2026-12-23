@@ -1,0 +1,28 @@
+import { THREE, clamp, lerp, smooth } from '../core.js';
+import { aimPose, mixPose, pose } from './camera.js';
+// Bande-annonce ~41 s, jouée par le même moteur : le pilote reçoit des intentions, les ellipses passent dans un fondu très court.
+export function createFilm(ctx, G) {
+  const S = ctx.state, d = S.dragon, W = ctx.world, v = new THREE.Vector3(); const F = { t: 0, fade: 0, camera: null, wide: false, night: 0 }; const { rules, pilot, flight } = G;
+  const L = W.lake, hy = (x, z) => W.heightAt(x, z), yawTo = (x, z, X, Z) => Math.atan2(-(X - x), -(Z - z)); let az = 0; const done = {}; const once = (k, t, f) => { if (F.t >= t && !done[k]) { done[k] = 1; f(); } };
+  const place = (x, z, up, X, Z, sp, pitch = 0) => { G.cutTo(x, hy(x, z) + up, z, yawTo(x, z, X, Z), pitch, sp); pilot.reset(); };
+  const O = 1, RELIT = 17.8 + O, FIN = 29.7 + O, CUTS = [7.9 + O, 13.2 + O, 25.9 + O], END = 34.2; const dir = (X, Z, alt, o = {}) => ({ x: pilot.headTo(X, Z, 1.5), y: pilot.pitchTo(clamp((alt - d.pos.y) / 70, -.6, .5)), fire: false, k: 4.5, ...o });
+  const shoot = (p, o = {}) => { const s = pilot.project(p); return { x: clamp(s.x, -.7, .7), y: clamp(s.y, -.55, .6), fire: true, k: 7, ...o }; };
+  const crater = i => { const w = W.volcanoes[i]; return v.set(w.x, lerp(w.craterY, w.rimY, .35), w.z); };
+  F.update = dt => { const t = F.t += dt; S.dragonSafe = true; F.fade = 0; for (const c of CUTS) F.fade = Math.max(F.fade, t < c ? smooth(c - .22, c, t) : 1 - smooth(c + .02, c + .26, t)); F.fade = Math.max(F.fade, smooth(41.45, 41.95, t)); S.timeLeft = 200; F.night = lerp(.03, .93, smooth(5, END, t)); /* le soleil de l'arc suit les ellipses */ if (S.phase === 'play') S.dawn = lerp(.02, .22, smooth(CUTS[2], CUTS[2] + 4, t));
+    once('lac', CUTS[0], () => { rules.prelight(0); S.phase = 'play'; d.perch = 0; const a = { x: L.x + 66, z: L.z + 204 }; place(a.x, a.z, 0, L.x - 40, L.z, 80, -.1); d.pos.y = L.y + 15; flight.write(0); G.cam.snap(); });
+    once('esprits', CUTS[1], () => { rules.prelight(1); rules.raid = -1; const w = W.volcanoes[2]; place(w.x + 150, w.z + 385, 0, w.x, w.z, 70); d.pos.y = w.rimY + 30; flight.write(0); G.cam.snap(); rules.wave(2, 5, 0); rules.update(1e-4, false, 0); S.volcanoes[2].heat = .42; // les esprits l'attendent en éventail
+      S.spirits.forEach((q, k) => { const n = k < 3 ? [150, 165, 185][k] : [265, 280][k - 3], l = [-26, 24, 2, -58, 50][k]; v.set(w.x - d.pos.x, 0, w.z - d.pos.z).normalize(); q.pos.set(d.pos.x + v.x * n - v.z * l, d.pos.y + [16, 24, 4, 20, 26][k], d.pos.z + v.z * n + v.x * l); q.vel.set(v.x * 30, 0, v.z * 30); }); });
+    once('cinq', CUTS[2], () => { rules.prelight(2); rules.prelight(3); const w = W.volcanoes[4]; place(w.x + 190, w.z + 400, 0, w.x, w.z, 74, -.02); d.pos.y = w.rimY + 62; flight.write(0); G.cam.snap(); S.volcanoes[4].heat = .42; rules.seen[4] = true; rules.meltAll(); });
+    once('rallume', RELIT, () => rules.ignite(2)); once('fin', FIN, () => { if (S.phase === 'play' && !S.volcanoes[4].lit) rules.ignite(4); }); once('finale', END, () => G.toFinale(true, .6)); };
+  pilot.script = dt => { const t = F.t; if (t < CUTS[0]) return { x: .16 * Math.sin((t - 5 - O) * 1.1), y: .06, fire: false };
+    if (t < CUTS[1]) { const n = smooth(9.2 + O, 12.8 + O, t); return dir(lerp(L.x - 30, L.x - 120, n), lerp(L.z - 60, L.z - 900, n), (t < 12.4 + O ? L.y + 2 : L.y + 70), t < 12.4 + O ? { k: 5, y: pilot.pitchTo(clamp((L.y + 4 - d.pos.y) / 30, -.7, .3)) } : { k: 4 }); }
+    if (t < CUTS[2]) { const w = W.volcanoes[2]; let sp = null, bs = 1e9; for (const s of S.spirits) if (s.alive) { const D = v.copy(s.pos).sub(d.pos).length(), c = v.dot(d.vel) / (D * d.speed); if (D < G.aim.range * 1.15 && c > .7 && D < bs) { bs = D; sp = s; } } if (S.volcanoes[2].lit) { const u = S.t - S.volcanoes[2].litAt; if (u < .5 || !F.az) return { x: 0, y: .3, fire: false, k: 3 }; // il tourne dans le premier plan, entre la caméra et la colonne de feu
+      const cx = w.x + Math.cos(az) * (w.rc + 165), cz = w.z + Math.sin(az) * (w.rc + 165), th = Math.atan2(d.pos.z - cz, d.pos.x - cx); F.side ||= (d.pos.x - cx) * d.vel.z - (d.pos.z - cz) * d.vel.x > 0 ? 1 : -1; const ph = th + F.side * .85; return { x: pilot.headTo(cx + Math.cos(ph) * 88, cz + Math.sin(ph) * 88, 2), y: pilot.pitchTo(clamp((w.rimY + 66 - d.pos.y) / 70, -.5, .4)), fire: false, k: 6 }; } if (sp && t < 17.4 + O) return shoot(v.copy(sp.pos)); const D = Math.hypot(w.x - d.pos.x, w.z - d.pos.z); if (D < G.aim.range + w.rc) return shoot(crater(2)); return dir(w.x, w.z, w.rimY + 42); }
+    if (S.volcanoes[4].lit) return { x: .12, y: .4, fire: false, k: 3 }; const w = W.volcanoes[4], D = Math.hypot(w.x - d.pos.x, w.z - d.pos.z); return D < G.aim.range + w.rc * .9 ? shoot(crater(4)) : dir(w.x, w.z, w.rimY + 38); };
+  // le volcan plein cadre : la caméra lâche le dragon et recule face à la gueule pendant qu'il en fait le tour
+  const wide = pose(), res = pose(), c0 = new THREE.Vector3(); let vol = -1;
+  F.camera = p => { const t = F.t, i = t < CUTS[2] ? 2 : 4, u = t - (i === 2 ? RELIT : FIN); F.wide = u >= 0 && !(i === 2 && t >= CUTS[2]); if (u < 0 || (i === 2 && t >= CUTS[2]) || G.final || S.phase === 'end') return p; const w = W.volcanoes[i];
+    if (vol !== i) { vol = i; F.az = 1; c0.set(p.pos.x - w.x, 0, p.pos.z - w.z); az = Math.atan2(c0.z, c0.x); }
+    const v = i === 4 ? 1.35 : 1, k = smooth(.1, 3.1 / v, u), a = az + .055 * u, R = lerp(w.rc + 40, w.rc + 275, smooth(-.3, 4 / v, u)) + u * 5; wide.pos.set(w.x + Math.cos(a) * R, w.rimY + lerp(70, 96, smooth(0, 4, u)), w.z + Math.sin(a) * R); wide.fov = 54; aimPose(wide, w.x, w.rimY + lerp(10, 62, smooth(0, 3, u)), w.z); return mixPose(p, wide, k, res); };
+  return F;
+}
